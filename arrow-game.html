@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Archery Challenge 2025</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    body {
+      background: linear-gradient(135deg, #1a2a3a, #0d1b2a);
+      font-family: 'Segoe UI', sans-serif;
+      overflow: hidden;
+      height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      color: white;
+    }
+    #game-container {
+      position: relative;
+      width: 100%;
+      max-width: 1000px;
+      height: 90vh;
+      max-height: 600px;
+      margin: 0 auto;
+    }
+    canvas {
+      background: transparent;
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    .ui-overlay {
+      position: absolute;
+      top: 15px;
+      left: 0;
+      width: 100%;
+      padding: 0 15px;
+      display: flex;
+      justify-content: space-between;
+      pointer-events: none;
+      font-size: 16px;
+    }
+    .stat {
+      background: rgba(0,0,0,0.4);
+      padding: 6px 14px;
+      border-radius: 20px;
+      backdrop-filter: blur(4px);
+    }
+    .instructions {
+      position: absolute;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(0,0,0,0.5);
+      padding: 8px 18px;
+      border-radius: 30px;
+      font-size: 14px;
+      opacity: 0.8;
+    }
+  </style>
+</head>
+<body>
+  <div id="game-container">
+    <canvas id="game"></canvas>
+    <div class="ui-overlay">
+      <div class="stat">Level: <span id="level">1</span></div>
+      <div class="stat">Score: <span id="score">0</span></div>
+    </div>
+    <div class="instructions">Drag to aim • Release to shoot</div>
+  </div>
+
+  <script>
+    // Game state
+    const gameState = {
+      level: 1,
+      score: 0,
+      maxLevel: 12,
+      isDragging: false,
+      bowX: 100,
+      bowY: 250,
+      target: { x: 0, y: 0, radius: 0 },
+      currentArrow: null
+    };
+
+    // DOM
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const levelEl = document.getElementById('level');
+    const scoreEl = document.getElementById('score');
+
+    // Responsive canvas
+    function resizeCanvas() {
+      const container = canvas.parentElement;
+      canvas.width = container.clientWidth;
+      canvas.height = container.clientHeight;
+      draw();
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    // Levels
+    const levels = [
+      { size: 80, x: 0.90, y: 0.625 },
+      { size: 70, x: 0.88, y: 0.575 },
+      { size: 60, x: 0.92, y: 0.675 },
+      { size: 55, x: 0.89, y: 0.60 },
+      { size: 50, x: 0.91, y: 0.65 },
+      { size: 45, x: 0.87, y: 0.55 },
+      { size: 40, x: 0.93, y: 0.70 },
+      { size: 38, x: 0.86, y: 0.525 },
+      { size: 35, x: 0.94, y: 0.725 },
+      { size: 32, x: 0.85, y: 0.50 },
+      { size: 28, x: 0.95, y: 0.75 },
+      { size: 20, x: 0.96, y: 0.775 }
+    ];
+
+    // Initialize level
+    function initLevel(index) {
+      const level = levels[index];
+      gameState.level = index + 1;
+      levelEl.textContent = gameState.level;
+      
+      // Convert % to pixels
+      gameState.target = {
+        x: level.x * canvas.width,
+        y: level.y * canvas.height,
+        radius: level.size
+      };
+    }
+
+    // Draw everything
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      
+      // Draw bow
+      ctx.strokeStyle = '#e0e0e0';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(gameState.bowX, gameState.bowY - 50);
+      ctx.lineTo(gameState.bowX, gameState.bowY);
+      ctx.lineTo(gameState.bowX, gameState.bowY + 50);
+      ctx.stroke();
+
+      // Draw string (dynamic)
+      if (gameState.isDragging && gameState.dragPoint) {
+        ctx.strokeStyle = '#4fc3f7';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(gameState.bowX, gameState.bowY + 50);
+        ctx.quadraticCurveTo(
+          gameState.dragPoint.x - 20,
+          gameState.bowY,
+          gameState.bowX,
+          gameState.bowY - 50
+        );
+        ctx.stroke();
+      } else {
+        // Default relaxed string
+        ctx.strokeStyle = '#4fc3f7';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(gameState.bowX, gameState.bowY + 50);
+        ctx.quadraticCurveTo(
+          gameState.bowX + 30,
+          gameState.bowY,
+          gameState.bowX,
+          gameState.bowY - 50
+        );
+        ctx.stroke();
+      }
+
+      // Draw arrow on bow
+      if (!gameState.currentArrow && (!gameState.isDragging || !gameState.dragPoint)) {
+        drawArrow(gameState.bowX, gameState.bowY, 0);
+      }
+
+      // Draw flying arrow
+      if (gameState.currentArrow) {
+        const a = gameState.currentArrow;
+        drawArrow(a.x, a.y, a.angle);
+      }
+
+      // Draw target
+      const t = gameState.target;
+      const colors = ["#FF5252", "#FFD740", "#69F0AE", "#4FC3F7"];
+      for (let i = 0; i < 4; i++) {
+        const r = t.radius * (1 - i * 0.25);
+        ctx.beginPath();
+        ctx.arc(t.x, t.y, r, 0, Math.PI * 2);
+        ctx.fillStyle = colors[i];
+        ctx.fill();
+      }
+    }
+
+    function drawArrow(x, y, angle) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      
+      // Shaft
+      ctx.strokeStyle = '#bbdefb';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(60, 0);
+      ctx.stroke();
+
+      // Tip
+      ctx.fillStyle = '#4fc3f7';
+      ctx.beginPath();
+      ctx.moveTo(60, 0);
+      ctx.lineTo(54, -3);
+      ctx.lineTo(54, 3);
+      ctx.closePath();
+      ctx.fill();
+
+      // Fletching
+      ctx.fillStyle = '#bbdefb';
+      ctx.beginPath();
+      ctx.moveTo(2, -3);
+      ctx.lineTo(-4, -3);
+      ctx.lineTo(-1, 0);
+      ctx.lineTo(-4, 3);
+      ctx.lineTo(2, 3);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    // Input
+    let dragPoint = null;
+
+    function getMousePos(e) {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: (e.clientX - rect.left) * (canvas.width / rect.width),
+        y: (e.clientY - rect.top) * (canvas.height / rect.height)
+      };
+    }
+
+    canvas.addEventListener('mousedown', startDrag);
+    canvas.addEventListener('touchstart', e => {
+      e.preventDefault();
+      startDrag(e.touches[0]);
+    });
+
+    function startDrag(e) {
+      if (gameState.currentArrow) return;
+      gameState.isDragging = true;
+      dragPoint = getMousePos(e);
+      window.addEventListener('mousemove', drag);
+      window.addEventListener('mouseup', release);
+      window.addEventListener('touchmove', e => { e.preventDefault(); drag(e.touches[0]); }, { passive: false });
+      window.addEventListener('touchend', release);
+      draw();
+    }
+
+    function drag(e) {
+      if (!gameState.isDragging) return;
+      dragPoint = getMousePos(e);
+      // Constrain pull
+      const dx = dragPoint.x - gameState.bowX;
+      const dy = dragPoint.y - gameState.bowY;
+      const dist = Math.sqrt(dx*dx + dy*dy);
+      if (dist > 100) {
+        const ratio = 100 / dist;
+        dragPoint.x = gameState.bowX + dx * ratio;
+        dragPoint.y = gameState.bowY + dy * ratio;
+      }
+      draw();
+    }
+
+    function release() {
+      if (!gameState.isDragging) return;
+      window.removeEventListener('mousemove', drag);
+      window.removeEventListener('mouseup', release);
+      window.removeEventListener('touchmove', drag);
+      window.removeEventListener('touchend', release);
+
+      const dx = gameState.bowX - dragPoint.x;
+      const dy = gameState.bowY - dragPoint.y;
+      const power = Math.min(Math.sqrt(dx*dx + dy*dy) / 100, 1);
+      const angle = Math.atan2(dy, dx);
+
+      gameState.isDragging = false;
+      dragPoint = null;
+
+      // Launch arrow
+      launchArrow(angle, power * 15);
+    }
+
+    function launchArrow(angle, velocity) {
+      const arrow = {
+        x: gameState.bowX,
+        y: gameState.bowY,
+        vx: Math.cos(angle) * velocity,
+        vy: Math.sin(angle) * velocity,
+        angle: angle,
+        alive: true
+      };
+      gameState.currentArrow = arrow;
+
+      // Animate with requestAnimationFrame
+      animateArrow();
+    }
+
+    function animateArrow() {
+      if (!gameState.currentArrow || !gameState.currentArrow.alive) return;
+
+      const a = gameState.currentArrow;
+      const gravity = 0.3;
+
+      // Update position
+      a.x += a.vx;
+      a.y += a.vy;
+      a.vy += gravity;
+      a.angle = Math.atan2(a.vy, a.vx);
+
+      // Check bounds
+      if (a.x > canvas.width || a.y > canvas.height || a.y < 0) {
+        a.alive = false;
+        gameState.currentArrow = null;
+        draw();
+        return;
+      }
+
+      // Check hit
+      const t = gameState.target;
+      const dx = a.x - t.x;
+      const dy = a.y - t.y;
+      const dist = Math.sqrt(dx*dx + dy*dy);
+      if (dist <= t.radius) {
+        a.alive = false;
+        gameState.currentArrow = null;
+
+        // Score based on ring
+        const ring = Math.min(4, Math.floor((t.radius - dist) / (t.radius / 4)) + 1);
+        const points = [10, 20, 30, 50][ring - 1] || 10;
+        gameState.score += points;
+        scoreEl.textContent = gameState.score;
+
+        // Level complete
+        if (gameState.level < gameState.maxLevel) {
+          alert(`🎯 Level ${gameState.level} Complete!\nGreat shot!`);
+          initLevel(gameState.level); // next level
+        } else {
+          alert("🏆 CHAMPION! You completed all levels!");
+          gameState.level = 0;
+          gameState.score = 0;
+          scoreEl.textContent = "0";
+          initLevel(0);
+        }
+        draw();
+        return;
+      }
+
+      draw();
+      requestAnimationFrame(animateArrow);
+    }
+
+    // Start
+    initLevel(0);
+  </script>
+</body>
+</html>
